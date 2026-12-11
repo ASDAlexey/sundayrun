@@ -57,3 +57,22 @@ export const EXPECTED_TRAILING_PARTICIPANTS: Participant[] = [
 ];
 
 export const HEADERLESS_ROWS: string[][] = [['not a header'], []];
+
+export const COMPACT_FINISH_ROWS: string[][] = [
+  ['Name', ' TOTAL ', ' LAP 1 '],
+  ['Taylor Alex', '17:55,331', '8:05'],
+  ['Morgan Riley', '9:10', '9:10'],
+  ['Jordan Casey', '20:30'],
+];
+
+export const COMPACT_INCOMPLETE_ROWS: string[][] = [
+  ['Name', 'Total', 'Lap 1'],
+  ['Taylor Alex', '18:30', 'not a time'],
+  ['Morgan Riley', '', '9:10'],
+  ['Jordan Casey', '9:00', '10:00'],
+];
+
+export const OTHER_HEADER_ROWS: string[][] = [
+  ['Name', 'Finish', 'Lap 1'],
+  ['Taylor Alex', '17:55', '8:05', '', '7:05', '10:50'],
+];

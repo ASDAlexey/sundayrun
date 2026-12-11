@@ -13,5 +13,9 @@ export const TOTAL_COLUMN_INDEX = 1;
 /** Columns E and F: Lap 1 and Lap 2. */
 export const LAP_COLUMN_INDEXES: readonly number[] = [4, 5];
 
+export const COMPACT_TOTAL_HEADER_CELL = 'total';
+export const COMPACT_LAP_HEADER_CELL = 'lap 1';
+export const COMPACT_LAP_COLUMN_INDEX = 2;
+
 /** Participant ids are a 1-based sequence in file order. */
 export const FIRST_PARTICIPANT_ID = 1;
