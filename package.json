@@ -12,6 +12,7 @@
     "test:coverage": "bun scripts/run-tests.ts --coverage",
     "test:watch": "ng test --watch",
     "test:merge-coverage": "bun scripts/merge-coverage.ts",
+    "test:mutation:xlsx": "MUTATE_TEST_COMMAND='node node_modules/vitest/vitest.mjs run --config vitest-xlsx.config.ts {specs}' mutate-file",
     "generate-i18n": "ng extract-i18n --output-path=src/locale --format=xlf",
     "prettier": "prettier -w \"./src/**/**.(html|scss|ts|json)\" --cache",
     "prettier:check": "prettier -c \"./src/**/**.(html|scss|ts|json)\"",
