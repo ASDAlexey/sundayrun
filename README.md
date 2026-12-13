@@ -37,6 +37,8 @@ Angular 22 (standalone, zoneless, signals) · Bun · Vitest (покрытие 10
 
 ## Команды
 
+Перед локальным запуском тестов выполните `nvm use` из корня репозитория: команда выберет Node.js 24.19.0 из `.nvmrc`.
+
 ```bash
 bun install                  # зависимости
 bun start                    # dev-сервер, http://localhost:4200 (перед запуском собирает БД и pdf-ассеты)
@@ -56,6 +58,22 @@ bun run generate-i18n        # извлечение i18n-сообщений → 
 Полезные разовые скрипты в `scripts/`: `backfill-*.ts` (досчёт материализованных сводок, гендерных медиан, погоды, примечаний), `verify-notes.ts` (аудит авто-примечаний), `preview-year-review.ts` (смоук итогов года), `fix-tied-places.ts` и `add-event-*.ts` (ручные правки архива через те же функции приложения). Запускаются через `bun scripts/<файл>.ts`.
 
 Отдельно стоит `scripts/build-course-track.ts` — он рисует карту трассы на главной: `bun scripts/build-course-track.ts <запись.gpx>` берёт GPS-запись круга и выгрузки OSM из `data/park-*.osm.json`, а печатает `src/app/features/home/course-track/course-geometry.constant.ts` и подложку `public/course-basemap.svg`. В обычной сборке не участвует — запускается, только когда трасса изменилась.
+
+### Мутационная проверка XLSX
+
+Чтобы проверить, замечают ли тесты изменения в XLSX-утилите, запустите команду из корня репозитория. Убедитесь, что после `nvm use` команды `mutate-file` и `stryker` доступны в `PATH`.
+
+```bash
+bun run test:mutation:xlsx src/app/core/xlsx/timer-export-parser.ts
+```
+
+Для `timer-export-parser.ts` команда сама выбирает соседний `timer-export-parser.spec.ts`. Если соседнего теста нет, передайте `--spec` с путём к тесту, который проверяет утилиту:
+
+```bash
+bun run test:mutation:xlsx src/app/core/xlsx/full-name-case.ts --spec src/app/core/xlsx/timer-export-parser.spec.ts
+```
+
+`test:mutation:xlsx` запускает только выбранные тесты из `src/app/core/xlsx/`, которым не нужен Angular. Для полного набора тестов используйте `bun run test`.
 
 ## Хранилище данных (`data/` в этом репозитории)
 
