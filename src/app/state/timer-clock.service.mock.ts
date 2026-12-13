@@ -2,6 +2,14 @@ import { type WritableSignal, signal } from '@angular/core';
 import { type Mock, vi } from 'vitest';
 
 import { TIMER_CLOCK_IDLE_MS } from './timer-clock.constant';
+import { type TimerViewMock } from './timer-view.mock';
+
+export function timerClockDocumentMock(view: TimerViewMock): EventTarget & { defaultView: TimerViewMock; hidden: boolean } {
+  return Object.assign(new EventTarget(), { defaultView: view, hidden: false });
+}
+
+export const SLEEP_ELAPSED_MS = 322_000;
+export const CLOCK_SAMPLE_PREEMPTION_MS = 40;
 
 /** The shape the `timerClockServiceMock` factory returns: one writable signal plus three spies. */
 export interface TimerClockServiceMock {

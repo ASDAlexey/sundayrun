@@ -10,3 +10,5 @@ export const TIMER_TICK_INTERVAL_MS = 30;
 
 /** What the clock shows before it is started, and the floor a skewed system clock is clamped to. */
 export const TIMER_CLOCK_IDLE_MS = 0;
+
+export const TIMER_CLOCK_SAMPLE_TOLERANCE_MS = 2;

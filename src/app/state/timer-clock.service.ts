@@ -1,25 +1,20 @@
 import { DOCUMENT, type OnDestroy, Service, inject, signal } from '@angular/core';
 
 import { type TimerSession } from '../core/timer/timer-session.interface';
-import { TIMER_CLOCK_IDLE_MS, TIMER_TICK_INTERVAL_MS } from './timer-clock.constant';
+import { TIMER_CLOCK_IDLE_MS, TIMER_CLOCK_SAMPLE_TOLERANCE_MS, TIMER_TICK_INTERVAL_MS } from './timer-clock.constant';
+import { VISIBILITY_CHANGE_EVENT } from './wake-lock.constant';
 
-/**
- * The race clock. Elapsed time is measured against `performance.now()`, never against the wall clock:
- * a timezone change, an NTP correction or a sleeping tab must not move a split that is already written
- * down. The wall clock is read exactly once per start, and only to work out how much of the race had
- * already run — a session restored from localStorage rebuilds its base as
- * `performance.now() - (Date.now() - startedAtEpochMs)`, so the digits continue where the dropped tab
- * left them while every recorded `atMs` keeps its meaning.
- */
 @Service()
 export class TimerClockService implements OnDestroy {
-  readonly #view = inject(DOCUMENT).defaultView;
+  readonly #document = inject(DOCUMENT);
+  readonly #view = this.#document.defaultView;
   readonly #elapsedMs = signal(TIMER_CLOCK_IDLE_MS);
 
   /** Ticks every 30 ms while the race runs, freezes on `stop` at the time the race ended. */
   readonly elapsedMs = this.#elapsedMs.asReadonly();
 
   #baseMs: number | null = null;
+  #hiddenSince: { epochMs: number; monotonicMs: number } | null = null;
   #stopTick: (() => void) | null = null;
 
   ngOnDestroy(): void {
@@ -38,15 +33,21 @@ export class TimerClockService implements OnDestroy {
       return;
     }
 
+    this.#document.addEventListener(VISIBILITY_CHANGE_EVENT, this.#onVisibilityChange);
+    this.#onVisibilityChange();
     const tickId = view.setInterval(() => this.#tick(), TIMER_TICK_INTERVAL_MS);
 
-    this.#stopTick = (): void => view.clearInterval(tickId);
+    this.#stopTick = (): void => {
+      view.clearInterval(tickId);
+      this.#document.removeEventListener(VISIBILITY_CHANGE_EVENT, this.#onVisibilityChange);
+    };
   }
 
   /** Stops the repaint; the base survives, so a split recorded right after a stop still lands right. */
   stop(): void {
     this.#stopTick?.();
     this.#stopTick = null;
+    this.#hiddenSince = null;
   }
 
   /**
@@ -62,13 +63,50 @@ export class TimerClockService implements OnDestroy {
     this.#elapsedMs.set(elapsedMs);
   }
 
-  /** Monotonic «сейчас» since the mass start — the `atMs` of a split, read inside `pointerdown`. */
+  /** Elapsed time since the mass start, including any estimated sleep. */
   nowMs(): number {
     if (this.#baseMs === null) {
       return TIMER_CLOCK_IDLE_MS;
     }
 
-    return Math.max(TIMER_CLOCK_IDLE_MS, Math.round(this.#monotonicMs() - this.#baseMs));
+    const monotonicMs = this.#monotonicMs();
+    const missedSleepMs = this.#missedSleepMs();
+    this.#baseMs -= missedSleepMs;
+    const elapsedMs = Math.max(TIMER_CLOCK_IDLE_MS, Math.round(monotonicMs - this.#baseMs));
+
+    if (missedSleepMs > TIMER_CLOCK_IDLE_MS) {
+      this.#elapsedMs.set(elapsedMs);
+    }
+
+    return elapsedMs;
+  }
+
+  readonly #onVisibilityChange = (): void => {
+    if (this.#document.hidden) {
+      this.#hiddenSince ??= { monotonicMs: this.#monotonicMs(), epochMs: this.#epochMs() };
+      return;
+    }
+
+    if (this.#hiddenSince !== null) {
+      this.#tick();
+    }
+  };
+
+  #missedSleepMs(): number {
+    const hiddenSince = this.#hiddenSince;
+
+    if (hiddenSince === null || this.#document.hidden) {
+      return TIMER_CLOCK_IDLE_MS;
+    }
+
+    this.#hiddenSince = null;
+
+    // Bracket the wall-clock interval so preemption between reads cannot look like sleep.
+    const epochElapsedMs = this.#epochMs() - hiddenSince.epochMs;
+    const monotonicElapsedMs = this.#monotonicMs() - hiddenSince.monotonicMs;
+    const missingMs = epochElapsedMs - monotonicElapsedMs;
+
+    return missingMs > TIMER_CLOCK_SAMPLE_TOLERANCE_MS ? missingMs : TIMER_CLOCK_IDLE_MS;
   }
 
   /** A session that has not started yet is at zero; one restored mid-race resumes where it was. */

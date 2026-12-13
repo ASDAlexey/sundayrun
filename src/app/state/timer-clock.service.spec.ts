@@ -6,21 +6,27 @@ import { TIMER_CLOCK_IDLE_MS, TIMER_TICK_INTERVAL_MS } from './timer-clock.const
 import { TimerClockService } from './timer-clock.service';
 import {
   CLOCK_MOCK_NOW_MS,
+  CLOCK_SAMPLE_PREEMPTION_MS,
   FROZEN_ELAPSED_MS,
   MONOTONIC_STEP_MS,
   RESTORED_ELAPSED_MS,
   ROUNDED_STEP_MS,
   SKEWED_EPOCH_STEP_MS,
+  SLEEP_ELAPSED_MS,
+  timerClockDocumentMock,
   timerClockServiceMock,
 } from './timer-clock.service.mock';
-import { SSR_DOCUMENT_MOCK, TimerViewMock, VIEW_INTERVAL_ID, VIEW_MONOTONIC_MS, timerViewMock } from './timer-view.mock';
+import { SSR_DOCUMENT_MOCK, TimerViewMock, VIEW_INTERVAL_ID, VIEW_MONOTONIC_MS, VIEW_NOW_MS, timerViewMock } from './timer-view.mock';
+import { VISIBILITY_CHANGE_EVENT } from './wake-lock.constant';
 
 describe('TimerClockService', () => {
   let view: TimerViewMock;
+  let timerDocument: ReturnType<typeof timerClockDocumentMock>;
 
   beforeEach(() => {
     view = timerViewMock();
-    TestBed.configureTestingModule({ providers: [{ provide: DOCUMENT, useValue: { defaultView: view } }] });
+    timerDocument = timerClockDocumentMock(view);
+    TestBed.configureTestingModule({ providers: [{ provide: DOCUMENT, useValue: timerDocument }] });
   });
 
   it('shows nothing until it is started, then ticks off the monotonic clock at 10 Hz', () => {
@@ -56,6 +62,76 @@ describe('TimerClockService', () => {
     expect(service.nowMs(), 'and the monotonic base is untouched, so «Отменить» can resume the race').toBe(ROUNDED_STEP_MS);
   });
 
+  it.each([SLEEP_ELAPSED_MS, 0])('includes %i ms of sleep without counting active time twice', (sleepMs) => {
+    const service = TestBed.inject(TimerClockService);
+    service.start(TIMER_SESSION_IDLE);
+
+    timerDocument.hidden = true;
+    timerDocument.dispatchEvent(new Event(VISIBILITY_CHANGE_EVENT));
+    view.Date.now.mockReturnValue(VIEW_NOW_MS + sleepMs + ROUNDED_STEP_MS);
+    view.performance.now.mockReturnValue(VIEW_MONOTONIC_MS + ROUNDED_STEP_MS);
+    timerDocument.hidden = false;
+    timerDocument.dispatchEvent(new Event(VISIBILITY_CHANGE_EVENT));
+
+    expect(service.elapsedMs(), 'the display updates immediately on return').toBe(sleepMs + ROUNDED_STEP_MS);
+
+    view.setInterval.mock.calls[0][0]();
+
+    expect(service.elapsedMs(), 'the next display tick keeps the same reading').toBe(sleepMs + ROUNDED_STEP_MS);
+    expect(service.nowMs(), 'the current split reading matches the display').toBe(sleepMs + ROUNDED_STEP_MS);
+  });
+
+  it.each(['hidden', 'visible'])('does not count a delay between clock samples on %s as sleep', (visibility) => {
+    const service = TestBed.inject(TimerClockService);
+    service.start(TIMER_SESSION_IDLE);
+
+    let elapsedMs = TIMER_CLOCK_IDLE_MS;
+    let nextSampleDelayMs = visibility === 'hidden' ? CLOCK_SAMPLE_PREEMPTION_MS : TIMER_CLOCK_IDLE_MS;
+    const sample = (baseMs: number): number => {
+      const readingMs = baseMs + elapsedMs;
+      elapsedMs += nextSampleDelayMs;
+      nextSampleDelayMs = TIMER_CLOCK_IDLE_MS;
+
+      return readingMs;
+    };
+    view.Date.now.mockImplementation(() => sample(VIEW_NOW_MS));
+    view.performance.now.mockImplementation(() => sample(VIEW_MONOTONIC_MS));
+
+    timerDocument.hidden = true;
+    timerDocument.dispatchEvent(new Event(VISIBILITY_CHANGE_EVENT));
+    elapsedMs += ROUNDED_STEP_MS;
+    nextSampleDelayMs = visibility === 'visible' ? CLOCK_SAMPLE_PREEMPTION_MS : TIMER_CLOCK_IDLE_MS;
+    timerDocument.hidden = false;
+    timerDocument.dispatchEvent(new Event(VISIBILITY_CHANGE_EVENT));
+
+    expect(service.nowMs()).toBe(ROUNDED_STEP_MS + CLOCK_SAMPLE_PREEMPTION_MS);
+  });
+
+  it('counts sleep for a finish recorded before the first display tick after waking', () => {
+    const service = TestBed.inject(TimerClockService);
+    timerDocument.hidden = true;
+    service.start(TIMER_SESSION_IDLE);
+    view.Date.now.mockReturnValue(VIEW_NOW_MS + SLEEP_ELAPSED_MS);
+    timerDocument.hidden = false;
+
+    expect(service.nowMs()).toBe(SLEEP_ELAPSED_MS);
+    expect(service.elapsedMs(), 'the display also includes sleep before the next tick').toBe(SLEEP_ELAPSED_MS);
+
+    timerDocument.dispatchEvent(new Event(VISIBILITY_CHANGE_EVENT));
+    view.setInterval.mock.calls[0][0]();
+
+    expect(service.elapsedMs()).toBe(SLEEP_ELAPSED_MS);
+  });
+
+  it('ignores wall clock changes while the page stays visible', () => {
+    const service = TestBed.inject(TimerClockService);
+    service.start(TIMER_SESSION_IDLE);
+    view.Date.now.mockReturnValue(VIEW_NOW_MS + SLEEP_ELAPSED_MS);
+    view.performance.now.mockReturnValue(VIEW_MONOTONIC_MS + ROUNDED_STEP_MS);
+
+    expect(service.nowMs()).toBe(ROUNDED_STEP_MS);
+  });
+
   it('resumes a race restored from localStorage where the dropped tab left it', () => {
     const service = TestBed.inject(TimerClockService);
 
@@ -71,13 +147,19 @@ describe('TimerClockService', () => {
     expect(view.clearInterval, 'restarting stops the previous tick').toHaveBeenCalledOnce();
   });
 
-  it('stops ticking when the injector goes down', () => {
+  it('stops ticking and ignores visibility changes when the injector goes down', () => {
     const service = TestBed.inject(TimerClockService);
 
     service.start(TIMER_SESSION_IDLE);
     service.ngOnDestroy();
+    timerDocument.hidden = true;
+    timerDocument.dispatchEvent(new Event(VISIBILITY_CHANGE_EVENT));
+    view.Date.now.mockReturnValue(VIEW_NOW_MS + SLEEP_ELAPSED_MS);
+    timerDocument.hidden = false;
+    timerDocument.dispatchEvent(new Event(VISIBILITY_CHANGE_EVENT));
 
     expect(view.clearInterval).toHaveBeenCalledWith(VIEW_INTERVAL_ID);
+    expect(service.elapsedMs(), 'the display does not change after teardown').toBe(TIMER_CLOCK_IDLE_MS);
   });
 
   it('exposes a stand-in of the same surface for the components that will consume it', () => {
