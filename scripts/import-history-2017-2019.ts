@@ -12,9 +12,10 @@
  * history of the earlier races: the write keeps the stored notes of pre-2024 events verbatim
  * (AUTO_NOTES_BASELINE_ISO), so the notes it stores are the ones built here. DNF/DSQ follow the archive
  * convention: the label in `time5`, no time, no distance, no place. A 400 m time (the 'двоеборье' rows)
- * has no column of its own in the archive and stays in the sheet's note. A name the sheet spells
- * differently from the archive is mapped to the archived spelling (NAME_FIXES), so the row joins the
- * athlete's record instead of cloning it.
+ * has no column of its own in the archive and stays in the sheet's note. A name is taken as the
+ * sheet spells it; where the archive is the one that misspells an athlete («Кузьмин Влад»,
+ * «Соколянская Ярославна»), scripts/rename-athletes.ts corrects the archive after this import, so
+ * both spellings end up as one athlete.
  *
  * Idempotent: a re-run replaces the same slugs; races already in the archive are skipped and reported.
  * Dry run (everything but the write): bun scripts/import-history-2017-2019.ts --dry-run
@@ -58,9 +59,6 @@ const DNF_DISTANCE_KM = 0;
 const SUNDAY = 0;
 const FIRST_PARTICIPANT_ID = 1;
 const SHEET_DATE_PATTERN = /^(\d{2})\/(\d{2})\/(\d{4})$/;
-
-/** Sheet spellings the archive spells differently; the archived spelling is the athlete's key. */
-const NAME_FIXES: ReadonlyMap<string, string> = new Map([['Соколянская Ярослава', 'Соколянская Ярославна']]);
 
 interface ArchiveRow {
   slug: string;
@@ -234,7 +232,7 @@ function readSheetEntries(text: string): SheetEntry[] {
         line,
         raceNumber: cell(cells, 0),
         dateIso: toIsoDate(cell(cells, 1), line),
-        fullName: NAME_FIXES.get(normalizeFullNameCase(cell(cells, 2))) ?? normalizeFullNameCase(cell(cells, 2)),
+        fullName: normalizeFullNameCase(cell(cells, 2)),
         time23: cell(cells, 3),
         time5: cell(cells, 4),
         club: cell(cells, 7),
